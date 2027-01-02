@@ -14,6 +14,7 @@ from app.models.fiscal_year import FiscalYear
 from app.models.invoice import Invoice, InvoiceStatus, PaymentStatus
 from app.models.user import User
 from app.schemas.attachment import AttachmentLinkCreate, EntityAttachmentItem
+from app.schemas.compliance import ReversalCreate
 from app.schemas.invoice import InvoiceCreate, InvoiceListItem, InvoiceResponse, InvoiceUpdate, MarkPaidRequest
 from app.services import invoicing_service
 from app.services.attachment_service import ATTACHMENTS_DIR
@@ -254,7 +255,10 @@ async def download_invoice_pdf(
 
 @router.post("/{invoice_id}/cancel", response_model=InvoiceResponse)
 async def cancel_invoice(
-    invoice_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)
+    invoice_id: int,
+    body: ReversalCreate | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
 ):
     """
     Cancel an invoice.
@@ -262,7 +266,8 @@ async def cancel_invoice(
     Can only cancel invoices that are:
     - In DRAFT status (no accounting impact)
     - In ISSUED status with UNPAID payment status. If the invoice is booked, its verification
-      is reversed with a new verification dated today
+      is reversed with a new verification. Its date can be given, and is otherwise the one that
+      GET /verifications/{id}/reversal-date suggests
 
     Cannot cancel invoices that have received payments - these should be credited instead.
     """
@@ -273,7 +278,7 @@ async def cancel_invoice(
     # Verify user has access to this company
     await verify_company_access(invoice.company_id, current_user, db)
 
-    invoicing_service.cancel(db, invoice, current_user)
+    invoicing_service.cancel(db, invoice, current_user, body)
     db.commit()
     db.refresh(invoice)
 

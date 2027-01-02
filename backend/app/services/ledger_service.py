@@ -308,8 +308,8 @@ def create_reversal(
     """Create the verification that cancels ``original``: same accounts, debit and credit swapped.
 
     The reversal is posted in the fiscal year of its own transaction date (default:
-    today, or the original date if that period is still open), numbered next in
-    the original's series, and both verifications point at each other.
+    today, see correction_service.suggested_date for the day to choose), numbered next
+    in the original's series, and both verifications point at each other.
     ``year_end`` is for reversing a year-end entry (see assert_period_open).
     """
     if original.reversed_by_verification_id is not None:

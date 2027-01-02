@@ -412,7 +412,11 @@ class ProposalTools(Tools):
             Field(description="Hur det skulle ha bokförts. Utelämnat: verifikationen tas bara bort ur saldona."),
         ] = None,
         transaction_date: Annotated[
-            date | None, Field(description="Rättelsens datum, i en öppen period. Utelämnat: i dag.")
+            date | None,
+            Field(
+                description="Rättelsens datum, i en öppen period. Utelämnat: i dag, eller verifikationens eget datum "
+                "om den hör till ett tidigare år som fortfarande är öppet."
+            ),
         ] = None,
         document_ids: DocumentIds = None,
         company_id: CompanyId = None,

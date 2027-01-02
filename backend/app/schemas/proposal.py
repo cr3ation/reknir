@@ -168,7 +168,7 @@ class ExpensePayload(_Strict):
 
 class ReversalPayload(_Strict):
     verification_id: int
-    transaction_date: date | None = None  # today if left out
+    transaction_date: date | None = None  # correction_service.suggested_date if left out
     description: str | None = Field(None, max_length=300)
     replacement: VerificationPayload | None = None  # booked as it should have been
 

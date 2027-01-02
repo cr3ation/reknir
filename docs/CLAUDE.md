@@ -217,8 +217,8 @@ Beloppet måste vara större än noll. Rutan i gränssnittet är `components/Pay
 - `GET /api/invoices/{id}` - Hämta faktura
 - `POST /api/invoices/{id}/send` - Färdigställ och bokför (skickar inget till kunden)
 - `POST /api/invoices/{id}/mark-paid` - Markera betald
-- `POST /api/invoices/{id}/cancel` - Makulera en obetald faktura. Är den bokförd vänds verifikationen med en ny,
-  daterad i dag (`invoicing_service.cancel`, gäller även leverantörsfakturor)
+- `POST /api/invoices/{id}/cancel` - Makulera en obetald faktura. Är den bokförd vänds verifikationen med en ny
+  (`invoicing_service.cancel`, gäller även leverantörsfakturor). `transaction_date` är frivilligt, se Rättelsens datum i 10b
 - `GET /api/invoices/{id}/pdf` - Ladda ner PDF
 
 **Routes:**
@@ -360,6 +360,9 @@ Detta innebär att en mall skapad år 2024 automatiskt fungerar år 2025, förut
 
 ### 10b. Bokföringsregler (docs/COMPLIANCE.md)
 - Verifikationer ändras inte (PATCH 403 i produktion); rättelse via `POST /api/verifications/{id}/reverse` (`ledger_service.create_reversal`)
+- Rättelsens datum: `correction_service.suggested_date`, samma för makulering, verifikationssidan och AI-förslag. I dag, men
+  hör verifikationen till ett tidigare år som är öppet blir det verifikationens eget datum, eller första öppna dagen efter
+  periodlåset. Aldrig före verifikationen. `GET /api/verifications/{id}/reversal-date` ger förslaget till sidorna
 - Numrering per serie **och räkenskapsår** (`ledger_service.next_verification_number`)
 - Periodlås: `period_locks`, `ledger_service.assert_period_open` i alla bokföringsvägar; `POST /api/companies/{id}/period-locks`.
   Senaste raden gäller. Admin flyttar låset bakåt med motivering: `POST .../period-locks/move-back`

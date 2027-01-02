@@ -2,17 +2,19 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { ArrowLeft, Lock, CheckCircle, AlertCircle, Undo2 } from 'lucide-react'
 import { verificationApi, accountApi, attachmentApi } from '@/services/api'
-import type { Verification, Account, EntityAttachment } from '@/types'
+import type { Verification, Account, EntityAttachment, ReversalDate } from '@/types'
 import { EntityType } from '@/types'
 import { useCompany } from '@/contexts/CompanyContext'
 import { useFiscalYear } from '@/contexts/FiscalYearContext'
 import AttachmentManager from '@/components/AttachmentManager'
+import CorrectionDateField from '@/components/CorrectionDateField'
 import AuditHistory from '@/components/compliance/AuditHistory'
 import { useToast } from '@/contexts/ToastContext'
+import { getErrorMessage } from '@/utils/errors'
 
 export default function VerificationDetail() {
   const { verificationId } = useParams<{ verificationId: string }>()
-  const { showToast } = useToast()
+  const { showToast, showMessage } = useToast()
   const navigate = useNavigate()
   const { selectedCompany } = useCompany()
   const { selectedFiscalYear } = useFiscalYear()
@@ -20,21 +22,32 @@ export default function VerificationDetail() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [attachments, setAttachments] = useState<EntityAttachment[]>([])
   const [loading, setLoading] = useState(true)
-  const [showReversal, setShowReversal] = useState(false)
-  const [reversalDate, setReversalDate] = useState(new Date().toISOString().slice(0, 10))
+  const [reversal, setReversal] = useState<ReversalDate | null>(null)
+  const [reversalDate, setReversalDate] = useState('')
   const [reversalText, setReversalText] = useState('')
   const [reversing, setReversing] = useState(false)
+
+  const openReversal = async () => {
+    if (!verification?.id) return
+    try {
+      const { data } = await verificationApi.reversalDate(verification.id)
+      setReversalDate(data.transaction_date ?? '')
+      setReversal(data)
+    } catch (error) {
+      showMessage('Verifikationen kan inte rättas', getErrorMessage(error))
+    }
+  }
 
   const handleReverse = async () => {
     if (!verification?.id) return
     setReversing(true)
     try {
       const res = await verificationApi.reverse(verification.id, {
-        transaction_date: reversalDate,
+        transaction_date: reversalDate || undefined,
         description: reversalText.trim() || undefined,
       })
       showToast(`Rättelse ${res.data.series}${res.data.verification_number} skapad`, 'success')
-      setShowReversal(false)
+      setReversal(null)
       navigate(`/verifications/${res.data.id}`)
     } catch (error: any) {
       showToast(error.response?.data?.detail || 'Kunde inte skapa rättelsen', 'error')
@@ -382,9 +395,9 @@ export default function VerificationDetail() {
                   </Link>
                   .
                 </p>
-              ) : !showReversal ? (
+              ) : !reversal ? (
                 <button
-                  onClick={() => setShowReversal(true)}
+                  onClick={openReversal}
                   className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700"
                 >
                   <Undo2 className="w-4 h-4" />
@@ -392,12 +405,12 @@ export default function VerificationDetail() {
                 </button>
               ) : (
                 <div className="space-y-2 p-3 bg-gray-50 rounded-md border border-gray-200">
-                  <label className="block text-xs font-medium text-gray-600">Rättelsens datum</label>
-                  <input
-                    type="date"
+                  <CorrectionDateField
+                    id="reversal-date"
                     value={reversalDate}
-                    onChange={(e) => setReversalDate(e.target.value)}
-                    className="w-full px-2 py-1 border border-gray-300 rounded-md text-sm"
+                    onChange={setReversalDate}
+                    fiscalYearId={reversal.fiscal_year_id}
+                    what="Verifikationen"
                   />
                   <label className="block text-xs font-medium text-gray-600">Text (valfri)</label>
                   <input
@@ -411,7 +424,7 @@ export default function VerificationDetail() {
                     <button onClick={handleReverse} disabled={reversing} className="btn btn-primary text-sm flex-1">
                       {reversing ? 'Skapar...' : 'Bokför rättelsen'}
                     </button>
-                    <button onClick={() => setShowReversal(false)} className="btn btn-secondary text-sm">
+                    <button onClick={() => setReversal(null)} className="btn btn-secondary text-sm">
                       Avbryt
                     </button>
                   </div>

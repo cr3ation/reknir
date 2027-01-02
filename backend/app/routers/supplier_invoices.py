@@ -16,6 +16,7 @@ from app.models.invoice import (
 )
 from app.models.user import User
 from app.schemas.attachment import AttachmentLinkCreate, EntityAttachmentItem
+from app.schemas.compliance import ReversalCreate
 from app.schemas.invoice import (
     MarkPaidRequest,
     SupplierInvoiceCreate,
@@ -217,7 +218,10 @@ async def mark_supplier_invoice_paid(
 
 @router.post("/{invoice_id}/cancel", response_model=SupplierInvoiceResponse)
 async def cancel_supplier_invoice(
-    invoice_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)
+    invoice_id: int,
+    body: ReversalCreate | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
 ):
     """
     Cancel a supplier invoice.
@@ -225,7 +229,8 @@ async def cancel_supplier_invoice(
     Can only cancel invoices that are:
     - In DRAFT status (no accounting impact)
     - In ISSUED status with UNPAID payment status. If the invoice is booked, its verification
-      is reversed with a new verification dated today
+      is reversed with a new verification. Its date can be given, and is otherwise the one that
+      GET /verifications/{id}/reversal-date suggests
 
     Cannot cancel invoices that have received payments.
     """
@@ -236,7 +241,7 @@ async def cancel_supplier_invoice(
     # Verify user has access to this company
     await verify_company_access(invoice.company_id, current_user, db)
 
-    invoicing_service.cancel(db, invoice, current_user)
+    invoicing_service.cancel(db, invoice, current_user, body)
     db.commit()
     db.refresh(invoice)
 

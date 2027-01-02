@@ -64,6 +64,9 @@ def test_reversal_swaps_lines_and_links_both_ways(client, auth_headers, db_sessi
     assert orig.reversed_by_verification_id == reversal["id"]
     assert db_session.query(Account).get(accounts[6110].id).current_balance == Decimal("0")
 
+    suggested = client.get(f"/api/verifications/{original['id']}/reversal-date", headers=auth_headers).json()
+    assert suggested == {"transaction_date": None, "fiscal_year_id": fy.id}
+
     # A verification can only be reversed once
     again = client.post(f"/api/verifications/{original['id']}/reverse", headers=auth_headers)
     assert again.status_code == 400 and "redan rättad" in again.json()["detail"]

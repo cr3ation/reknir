@@ -103,5 +103,7 @@ Use `showMessage(title, text)` from `useToast()` for a message that the user has
 | Preview | `components/AttachmentPreviewPanel.tsx` | Preview UI, zoom/pan |
 | Manager | `components/AttachmentManager.tsx` | Upload, list, select existing |
 | Remove | `components/RemoveAttachmentDialog.tsx` | Asks before a file is removed, or says why it cannot be |
+| Cancel | `components/CancelInvoiceDialog.tsx` | Asks before an invoice is cancelled, and for the date of the correction |
+| Date | `components/CorrectionDateField.tsx` | Date of a correction, says so when it ends up in another fiscal year |
 | Dialog | `components/SimpleDialog.tsx` | Base for messages, questions and small forms |
 | Form | `components/forms/VerificationForm.tsx` | Form fields, passes callbacks |

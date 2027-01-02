@@ -17,7 +17,7 @@ from app.models.user import User
 from app.models.verification import TransactionLine, Verification
 from app.models.year_end_closing import YearEndClosing
 from app.schemas.attachment import AttachmentLinkCreate, EntityAttachmentItem
-from app.schemas.compliance import GapExplanationCreate, GapItem, ReversalCreate
+from app.schemas.compliance import GapExplanationCreate, GapItem, ReversalCreate, ReversalDate
 from app.schemas.verification import (
     VerificationCreate,
     VerificationListItem,
@@ -424,6 +424,24 @@ def _response(db: Session, verification: Verification) -> VerificationResponse:
     return response
 
 
+@router.get("/{verification_id}/reversal-date", response_model=ReversalDate)
+async def get_reversal_date(
+    verification_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)
+):
+    """The date to suggest for a correction of this verification. 400 if it may not be corrected on its own."""
+    verification = db.query(Verification).filter(Verification.id == verification_id).first()
+    if not verification:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Verification {verification_id} not found")
+    await verify_company_access(verification.company_id, current_user, db)
+    when = None
+    if verification.reversed_by_verification_id is None:
+        try:
+            when = correction_service.suggested_date(db, verification)
+        except ValueError as e:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    return ReversalDate(transaction_date=when, fiscal_year_id=verification.fiscal_year_id)
+
+
 @router.post("/{verification_id}/reverse", response_model=VerificationResponse, status_code=status.HTTP_201_CREATED)
 async def reverse_verification(
     verification_id: int,
@@ -433,8 +451,8 @@ async def reverse_verification(
 ):
     """Create the correcting verification that cancels this one (ändringsverifikation).
 
-    Debit and credit are swapped on the same accounts. The reversal is dated today
-    unless a date in an open period is given, and both verifications link to each other.
+    Debit and credit are swapped on the same accounts. Without a date, the reversal
+    gets the one that GET /{id}/reversal-date suggests. Both verifications link to each other.
     """
     verification = db.query(Verification).filter(Verification.id == verification_id).first()
     if not verification:

@@ -295,6 +295,17 @@ def test_every_kind_is_booked_exactly_as_shown(db_session, desk, form, registere
         assert not any(2610 <= number <= 2649 for lines in made for number, _, _ in lines)
 
 
+def test_a_correction_without_a_date_gets_the_one_the_page_suggests(client, db_session, desk):
+    """2025 is over and still open, so the correction belongs there and not in the year of today."""
+    d = desk()
+    d.approve(d.propose("verification", booking((6110, 500), (1930, -500))))
+    wrong = db_session.query(Verification).filter_by(company_id=d.company_id).one()
+    d.approve(d.propose("reversal", {"verification_id": wrong.id}))
+    db_session.expire_all()
+    dates = [v.transaction_date for v in db_session.query(Verification).order_by(Verification.id)]
+    assert dates == [date(2025, 6, 2)] * 2
+
+
 # --- purchases from other EU countries -------------------------------------------------------------------------------
 
 

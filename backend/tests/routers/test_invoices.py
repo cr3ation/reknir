@@ -11,6 +11,7 @@ from app.models.company import AccountingBasis, PaymentType
 from app.models.compliance import PeriodLock
 from app.models.customer import Customer, Supplier
 from app.models.default_account import DefaultAccount, DefaultAccountType
+from app.models.fiscal_year import FiscalYear
 from app.models.invoice import Invoice, InvoiceStatus, PaymentStatus, SupplierInvoice
 from app.models.verification import TransactionLine, Verification
 from app.services import invoice_service, invoicing_service, ledger_service
@@ -69,6 +70,15 @@ class Books:
             body["paid_amount"] = amount
         return self.call("POST", f"{kind}/{invoice['id']}/mark-paid", body, expect)
 
+    def correction(self, invoice, expect=200):
+        """The date that the page fills in when the invoice is cancelled."""
+        return self.call("GET", f"verifications/{invoice['invoice_verification_id']}/reversal-date", expect=expect)
+
+    def result(self, year: int) -> Decimal:
+        """What the year's verifications leave on the income and cost accounts."""
+        lines = [line for v in self.verifications() if v.fiscal_year.year == year for line in v.transaction_lines]
+        return sum((line.debit - line.credit for line in lines if line.account.account_number >= 3000), Decimal(0))
+
     def verifications(self):
         self.db.expire_all()
         verifications = self.db.query(Verification).order_by(Verification.id).all()
@@ -90,13 +100,13 @@ class Books:
 
 @pytest.fixture
 def books(client, db_session, factory, test_user, auth_headers):
-    def make(basis=AccountingBasis.ACCRUAL) -> Books:
+    def make(basis=AccountingBasis.ACCRUAL, years=(TODAY.year,)) -> Books:
         company = factory.create_company(
             user=test_user, payment_type=PaymentType.BANKGIRO, bankgiro_number="123-4567", accounting_basis=basis
         )
-        year = factory.create_fiscal_year(company, year=TODAY.year)
-        url = f"/api/companies/{company.id}/seed-bas?fiscal_year_id={year.id}"
-        assert client.post(url, headers=auth_headers).status_code in (200, 201)
+        for year in (factory.create_fiscal_year(company, year=number) for number in years):
+            url = f"/api/companies/{company.id}/seed-bas?fiscal_year_id={year.id}"
+            assert client.post(url, headers=auth_headers).status_code in (200, 201)
         return Books(client, db_session, company, year, auth_headers)
 
     return make
@@ -190,6 +200,71 @@ def test_a_paid_or_cancelled_invoice_cannot_be_cancelled(books, kind):
     invoice = b.issued(kind)
     b.call("POST", f"{kind}/{invoice['id']}/cancel")
     b.call("POST", f"{kind}/{invoice['id']}/cancel", expect=400)
+
+
+# ---------------------------------------------------------------------------
+# the date of the correction
+# ---------------------------------------------------------------------------
+
+LAST = TODAY.year - 1
+BOTH_YEARS = (LAST, TODAY.year)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize(
+    ("years", "invoiced", "locked", "closed", "expected"),
+    [
+        pytest.param(BOTH_YEARS, date(LAST, 12, 15), None, False, date(LAST, 12, 15), id="last year is open"),
+        pytest.param((LAST,), date(LAST, 12, 15), None, False, date(LAST, 12, 15), id="this year is not created yet"),
+        pytest.param(
+            BOTH_YEARS, date(LAST, 10, 10), date(LAST, 11, 30), False, date(LAST, 12, 1), id="its month is locked"
+        ),
+        pytest.param(BOTH_YEARS, date(LAST, 12, 15), date(LAST, 12, 31), False, TODAY, id="last year is locked"),
+        pytest.param(BOTH_YEARS, date(LAST, 12, 15), None, True, TODAY, id="last year is closed"),
+        pytest.param((TODAY.year,), date(TODAY.year, 1, 1), None, False, TODAY, id="this year"),
+        pytest.param((TODAY.year,), date(TODAY.year, 12, 31), None, False, date(TODAY.year, 12, 31), id="later on"),
+    ],
+)
+def test_an_invoice_from_an_open_year_is_corrected_in_that_year(
+    books, db_session, kind, years, invoiced, locked, closed, expected
+):
+    b = books(years=years)
+    invoice = b.issued(kind, day=invoiced)
+    if locked:
+        db_session.add(PeriodLock(company_id=b.company.id, locked_through=locked))
+    if closed:
+        db_session.query(FiscalYear).filter_by(company_id=b.company.id, year=LAST).update({"is_closed": True})
+    db_session.commit()
+
+    assert b.correction(invoice)["transaction_date"] == expected.isoformat()
+    b.call("POST", f"{kind}/{invoice['id']}/cancel")
+
+    booked, reversal = b.verifications()
+    assert (booked.transaction_date, reversal.transaction_date) == (invoiced, expected)
+    assert reversal.fiscal_year.year == expected.year
+    assert b.result(invoiced.year) + b.result(expected.year) == 0
+    assert (b.result(invoiced.year) == 0) == (invoiced.year == expected.year)
+    assert b.correction(invoice)["transaction_date"] is None
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_another_date_can_be_chosen_for_the_correction(books, db_session, kind):
+    b = books(years=BOTH_YEARS)
+    invoice = b.issued(kind, day=date(LAST, 12, 15))
+    db_session.add(PeriodLock(company_id=b.company.id, locked_through=date(LAST, 12, 20)))
+    db_session.commit()
+
+    def cancel(day, expect=200):
+        body = {"transaction_date": day.isoformat()}
+        return b.call("POST", f"{kind}/{invoice['id']}/cancel", body, expect)
+
+    assert "före verifikationen" in cancel(date(LAST, 12, 14), expect=400)["detail"]
+    cancel(date(LAST, 12, 20), expect=403)
+    db_session.rollback()
+    assert b.call("GET", f"{kind}/{invoice['id']}")["status"] == "issued"
+
+    cancel(TODAY)
+    assert b.verifications()[-1].transaction_date == TODAY
 
 
 # ---------------------------------------------------------------------------
@@ -303,8 +378,6 @@ def not_chosen(b, kind):
 
 def not_in_the_chart(b, number):
     """The default account was chosen in another year, whose chart has it. This year's has not."""
-    from app.models.fiscal_year import FiscalYear
-
     day = date(TODAY.year - 1, 1, 1)
     other = FiscalYear(
         company_id=b.company.id, year=day.year, label=str(day.year), start_date=day, end_date=date(day.year, 12, 31)

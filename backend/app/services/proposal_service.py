@@ -8,6 +8,7 @@ approve, and what they approve is compared with what they were shown.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -744,9 +745,16 @@ def parse(kind: str, payload: dict) -> BaseModel:
             for error in e.errors(include_url=False, include_context=False, include_input=False)
         ]
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail) from e
-    if kind == "reversal" and data.transaction_date is None:
-        # decided now, so that the date does not move until it is approved
-        data.transaction_date = date.today()
+    return data
+
+
+def _with_date(db: Session, company_id: int, data: BaseModel) -> BaseModel:
+    """A correction without a date gets one now, so that it does not move until it is approved."""
+    if isinstance(data, ReversalPayload) and data.transaction_date is None:
+        original = db.query(Verification).filter_by(id=data.verification_id, company_id=company_id).first()
+        if original is not None:
+            with contextlib.suppress(ValueError):  # it may not be corrected, which try_out says
+                data.transaction_date = correction_service.suggested_date(db, original)
     return data
 
 
@@ -802,7 +810,7 @@ def create(
 ) -> tuple[Proposal, bool]:
     """Save a proposal that can be carried out. The same one again gives the one that is waiting (and False)."""
     company_id = company.id
-    data = parse(kind, payload)
+    data = _with_date(db, company_id, parse(kind, payload))
     documents = _check_documents(db, company_id, attachment_ids)
     again = _pending(db, company_id).filter(Proposal.content_hash == _hash(kind, data, documents)).first()
     if again:
@@ -845,6 +853,7 @@ def update(db: Session, proposal: Proposal, payload: dict | None, attachment_ids
     """A person changes the proposal before approving it. What the AI suggested is kept beside it."""
     _waiting(proposal)
     data = parse(proposal.kind, json.loads(proposal.payload) if payload is None else payload)
+    data = _with_date(db, proposal.company_id, data)
     documents = document_ids(proposal)
     if attachment_ids is not None:
         documents = _check_documents(db, proposal.company_id, attachment_ids)

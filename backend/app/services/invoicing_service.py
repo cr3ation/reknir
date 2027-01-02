@@ -31,6 +31,7 @@ from app.models.invoice import (
 )
 from app.models.user import User
 from app.models.verification import Verification
+from app.schemas.compliance import ReversalCreate
 from app.schemas.invoice import InvoiceCreate, MarkPaidRequest, SupplierInvoiceCreate
 from app.services import correction_service, ledger_service, reverse_charge
 from app.services.attachment_service import ATTACHMENTS_DIR
@@ -230,8 +231,11 @@ def _check_payable(invoice: Invoice | SupplierInvoice) -> None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot pay cancelled invoice")
 
 
-def cancel(db: Session, invoice: Invoice | SupplierInvoice, user: User | None) -> Verification | None:
-    """Cancel an invoice that nothing has been paid on. If it is booked, the verification is reversed.
+def cancel(
+    db: Session, invoice: Invoice | SupplierInvoice, user: User | None, correction: ReversalCreate | None = None
+) -> Verification | None:
+    """Cancel an invoice that nothing has been paid on. If it is booked, the verification is reversed,
+    on the day that ``correction`` says or else the one that correction_service suggests.
 
     Returns the reversal, or None when there was nothing to reverse: a draft, an invoice that the
     cash method books when it is paid, or a verification that someone has already reversed.
@@ -247,7 +251,9 @@ def cancel(db: Session, invoice: Invoice | SupplierInvoice, user: User | None) -
     booked = db.get(Verification, invoice.invoice_verification_id) if invoice.invoice_verification_id else None
     if booked is not None and booked.reversed_by_verification_id is None:
         try:
-            reversal = correction_service.reverse(db, booked, user)
+            reversal = correction_service.reverse(
+                db, booked, user, **(correction.model_dump() if correction is not None else {})
+            )
         except ValueError as e:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=f"Fakturan kan inte makuleras: {e}"

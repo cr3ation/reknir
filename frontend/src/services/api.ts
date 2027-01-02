@@ -64,6 +64,7 @@ import type {
   AIUpload,
   CompanyImportResponse,
   VerificationGap,
+  ReversalDate,
   PeriodLockStatus,
   PeriodLockEntry,
   Deadline,
@@ -286,6 +287,7 @@ export const verificationApi = {
   update: (id: number, data: Partial<Verification>) =>
     api.patch<Verification>(`/verifications/${id}`, data),
   delete: (id: number) => api.delete(`/verifications/${id}`),
+  reversalDate: (id: number) => api.get<ReversalDate>(`/verifications/${id}/reversal-date`),
   reverse: (id: number, data?: { description?: string; transaction_date?: string }) =>
     api.post<Verification>(`/verifications/${id}/reverse`, data ?? {}),
   gaps: (companyId: number, fiscalYearId: number) =>
@@ -424,7 +426,8 @@ export const invoiceApi = {
   send: (id: number) => api.post<Invoice>(`/invoices/${id}/send`),
   markPaid: (id: number, data: { paid_date: string; paid_amount?: number; bank_account_id?: number }) =>
     api.post<Invoice>(`/invoices/${id}/mark-paid`, data),
-  cancel: (id: number) => api.post<Invoice>(`/invoices/${id}/cancel`),
+  cancel: (id: number, correction?: { transaction_date: string }) =>
+    api.post<Invoice>(`/invoices/${id}/cancel`, correction),
   delete: (id: number) => api.delete(`/invoices/${id}`),
 }
 
@@ -439,7 +442,8 @@ export const supplierInvoiceApi = {
   register: (id: number) => api.post<SupplierInvoice>(`/supplier-invoices/${id}/register`),
   markPaid: (id: number, data: { paid_date: string; paid_amount?: number; bank_account_id?: number }) =>
     api.post<SupplierInvoice>(`/supplier-invoices/${id}/mark-paid`, data),
-  cancel: (id: number) => api.post<SupplierInvoice>(`/supplier-invoices/${id}/cancel`),
+  cancel: (id: number, correction?: { transaction_date: string }) =>
+    api.post<SupplierInvoice>(`/supplier-invoices/${id}/cancel`, correction),
   delete: (id: number) => api.delete(`/supplier-invoices/${id}`),
   // Attachment link methods (new unified attachment system)
   listAttachments: (id: number) => api.get<EntityAttachment[]>(`/supplier-invoices/${id}/attachments`),

@@ -132,6 +132,12 @@ export interface Deadline {
   note?: string | null
 }
 
+/** When a verification should be corrected; no date when it already is */
+export interface ReversalDate {
+  transaction_date: string | null
+  fiscal_year_id: number
+}
+
 export interface PeriodLockEntry {
   id: number
   locked_through: string

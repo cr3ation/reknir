@@ -13,7 +13,22 @@ mistake is corrected with a **reversal** (ändringsverifikation):
 The reversal gets the next number in the same series, swaps debit and credit on
 the same accounts, and both verifications point at each other
 (`reverses_verification_id` / `reversed_by_verification_id`). A verification can
-be reversed once. In the UI: verification page → **Skapa rättelse (vändning)**.
+be reversed once. In the UI: verification page → **Skapa rättelse (vändning)**, or **Makulera faktura** on an invoice.
+
+The date can be left out. A correction belongs to the period in which the error is found, but
+to the old period as long as the work with it is not finished (BFNAR 2013:2, points 2.17–2.18).
+Reknir therefore suggests (`correction_service.suggested_date`):
+
+| The verification is in | Suggested date |
+|---|---|
+| The same fiscal year as today | Today |
+| An earlier year that is open | Its own date, or the first open day after the period lock |
+| A year that is closed or locked to its end | Today |
+
+A correction cannot be dated before the verification it corrects. An invoice that the customer
+has received is normally corrected with a credit note, and then the date of the credit note is
+the right one. Reknir does not create credit notes.
+
 Deleting verifications remains possible only with `DEBUG=True`.
 
 ## 2. Verification numbers restart every fiscal year

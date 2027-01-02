@@ -8,6 +8,11 @@ class ReversalCreate(BaseModel):
     transaction_date: date | None = None
 
 
+class ReversalDate(BaseModel):
+    transaction_date: date | None  # None when the verification is already corrected
+    fiscal_year_id: int  # the year of the verification itself
+
+
 class GapItem(BaseModel):
     series: str
     verification_number: int
