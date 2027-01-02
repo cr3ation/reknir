@@ -54,6 +54,17 @@ def _saved(db: Session, record):
     return record
 
 
+def lock(db: Session, invoice: Invoice | SupplierInvoice) -> None:
+    """Wait for anyone else who is booking in the company, and read what they did to the invoice.
+
+    Two at the same time would otherwise both find it unpaid, or not cancelled, and book it twice. This is the lock
+    that every booking takes, and not one on the invoice: an approved proposal already has the company when it gets to
+    the invoice, and the two would wait for each other.
+    """
+    ledger_service.lock_books(db, invoice.company_id)
+    db.refresh(invoice)
+
+
 def _amounts(line) -> dict:
     net = line.quantity * line.unit_price
     vat = net * (line.vat_rate / 100)
@@ -168,6 +179,7 @@ def _link_archived_pdf(db: Session, attachment: Attachment, entity_type: EntityT
 
 def issue_invoice(db: Session, invoice: Invoice, user: User, archive_pdf: bool = True) -> Verification | None:
     """Mark a draft as sent and archive its PDF. Faktureringsmetoden books it now, kontantmetoden when it is paid."""
+    lock(db, invoice)
     if invoice.status != InvoiceStatus.DRAFT:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invoice is not in draft status")
     company = db.query(Company).filter(Company.id == invoice.company_id).first()
@@ -224,6 +236,7 @@ def cancel(db: Session, invoice: Invoice | SupplierInvoice, user: User | None) -
     Returns the reversal, or None when there was nothing to reverse: a draft, an invoice that the
     cash method books when it is paid, or a verification that someone has already reversed.
     """
+    lock(db, invoice)
     if invoice.status == InvoiceStatus.CANCELLED:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Fakturan är redan makulerad")
     if invoice.payment_status != PaymentStatus.UNPAID:
@@ -246,6 +259,7 @@ def cancel(db: Session, invoice: Invoice | SupplierInvoice, user: User | None) -
 
 def pay_invoice(db: Session, invoice: Invoice, payment: MarkPaidRequest) -> Verification:
     """Book a payment from the customer, the whole rest if no amount is given."""
+    lock(db, invoice)
     _check_payable(invoice)
     if invoice.status == InvoiceStatus.DRAFT:
         raise HTTPException(
@@ -437,6 +451,7 @@ def create_supplier_invoice(db: Session, data: SupplierInvoiceCreate) -> Supplie
 
 def register_supplier_invoice(db: Session, invoice: SupplierInvoice) -> Verification | None:
     """Post a draft. Faktureringsmetoden books it now, kontantmetoden when it is paid."""
+    lock(db, invoice)
     if invoice.status != InvoiceStatus.DRAFT:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invoice is not in draft status")
     verification = None
@@ -451,6 +466,7 @@ def register_supplier_invoice(db: Session, invoice: SupplierInvoice) -> Verifica
 
 def pay_supplier_invoice(db: Session, invoice: SupplierInvoice, payment: MarkPaidRequest) -> Verification:
     """Book a payment to the supplier, the whole rest if no amount is given. A draft is registered first."""
+    lock(db, invoice)
     _check_payable(invoice)
     if invoice.status == InvoiceStatus.DRAFT:
         register_supplier_invoice(db, invoice)

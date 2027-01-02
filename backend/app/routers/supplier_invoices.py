@@ -280,8 +280,7 @@ async def link_attachment(
 ):
     """Link an existing attachment to a supplier invoice"""
     # Get invoice
-    # Locked, so that the second of two quick clicks waits and finds the link of the first
-    invoice = db.query(SupplierInvoice).filter(SupplierInvoice.id == invoice_id).with_for_update().first()
+    invoice = db.query(SupplierInvoice).filter(SupplierInvoice.id == invoice_id).first()
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Supplier invoice {invoice_id} not found")
 
@@ -314,7 +313,8 @@ async def link_attachment(
     # Verify user has access to attachment's company
     await verify_company_access(attachment.company_id, current_user, db)
 
-    # Check if link already exists (idempotent)
+    # Check if link already exists (idempotent). The second of two quick clicks waits here for the first
+    invoicing_service.lock(db, invoice)
     existing_link = (
         db.query(AttachmentLink)
         .filter(

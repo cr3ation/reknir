@@ -363,6 +363,9 @@ Detta innebär att en mall skapad år 2024 automatiskt fungerar år 2025, förut
 - Numrering per serie **och räkenskapsår** (`ledger_service.next_verification_number`)
 - Periodlås: `period_locks`, `ledger_service.assert_period_open` i alla bokföringsvägar; `POST /api/companies/{id}/period-locks`.
   Senaste raden gäller. Admin flyttar låset bakåt med motivering: `POST .../period-locks/move-back`
+- Två samtidigt: allt som bokförs väntar på `ledger_service.lock_books`, ett lås per företag. Läs om posten efter låset och
+  före kontrollen av dess status, annars bokförs den två gånger (`invoicing_service.lock` gör det för fakturor). Inför inte
+  egna lås på enskilda poster: ett godkänt förslag har redan företagets lås, och de två kan fastna i varandra
 - Luckor: `GET /api/verifications/gaps`, förklaringar i `verification_gap_explanations`, visas på dashboard
 - Audit log: `audit_log` via mapper events i `audit_service` (användare via contextvar från auth); `GET /api/audit-log/`
 - Rapporter: `GET /api/reports/aging`, `GET /api/reports/cash-flow`

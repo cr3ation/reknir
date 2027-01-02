@@ -11,8 +11,9 @@ from app.models.company import AccountingBasis, PaymentType
 from app.models.compliance import PeriodLock
 from app.models.customer import Customer, Supplier
 from app.models.default_account import DefaultAccount, DefaultAccountType
+from app.models.invoice import Invoice, InvoiceStatus, PaymentStatus, SupplierInvoice
 from app.models.verification import TransactionLine, Verification
-from app.services import invoice_service, invoicing_service
+from app.services import invoice_service, invoicing_service, ledger_service
 
 TODAY = date.today()
 KINDS = ("invoices", "supplier-invoices")
@@ -437,3 +438,39 @@ def test_rounding_when_only_an_asset_is_bought(books, basis):
     balances = b.balances()
     assert set(balances) == {1930, 1250, 2640}
     assert balances[1930] == -total
+
+
+# ---------------------------------------------------------------------------
+# two at the same time
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize(
+    ("action", "done"),
+    [
+        ("cancel", {"status": InvoiceStatus.CANCELLED}),
+        ("mark-paid", {"payment_status": PaymentStatus.PAID}),
+        ("issue", {"status": InvoiceStatus.ISSUED}),
+    ],
+)
+def test_the_second_of_two_at_the_same_time_books_nothing(books, monkeypatch, kind, action, done):
+    """It has already read the invoice when it waits for the first one, and has to read it again."""
+    b = books()
+    invoice = b.draft(kind) if action == "issue" else b.issued(kind)
+    booked = len(b.verifications())
+    wait = ledger_service.lock_books
+
+    def the_first_is_saved_meanwhile(db, company_id):
+        monkeypatch.setattr(ledger_service, "lock_books", wait)
+        model = Invoice if kind == "invoices" else SupplierInvoice
+        db.query(model).filter(model.id == invoice["id"]).update(done, synchronize_session=False)
+        wait(db, company_id)
+
+    monkeypatch.setattr(ledger_service, "lock_books", the_first_is_saved_meanwhile)
+    if action == "mark-paid":
+        b.pay(kind, invoice, expect=400)
+    else:
+        path = {"cancel": "cancel", "issue": "send" if kind == "invoices" else "register"}[action]
+        b.call("POST", f"{kind}/{invoice['id']}/{path}", expect=400)
+    assert len(b.verifications()) == booked
